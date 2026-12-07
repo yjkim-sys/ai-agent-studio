@@ -270,13 +270,24 @@ class ChatHubFilesTest(unittest.TestCase):
         self.assertIn({"code": "cwd_unchanged"}, [e["payload"] for e in ev if e["type"] == "aas.notice"])
 
     def test_send_without_files_keeps_the_text_byte_for_byte(self):
-        """R7 회귀 계약: 파일이 없으면 Hermes 로 가는 본문이 받은 글과 같다(작업 폴더가 있어도)."""
+        """R7 회귀 계약: 파일이 없으면 Hermes 로 가는 본문이 받은 글과 같다(작업 폴더가 있어도). 예외는 paste_guard 뿐."""
         hub = self.make(workspace=FakeWorkspace())
         hub.create_session("ma")
         text = "  두 줄\n글 [사용자가 파일을 올렸습니다: 흉내]  "
         hub.send("s1", text)
         submit = [f for f in self.ws.sent if f["method"] == "prompt.submit"][0]
         self.assertEqual(submit["params"]["text"], text)
+
+    def test_send_keeps_time_ranges_from_hermes_paste_cleanup(self):
+        """Hermes 0.22 strips 「00~」 after 「:」 as a leaked paste marker — the text gets one space before 「~」
+        (paste_guard). The chat bubble keeps what the user typed."""
+        hub = self.make(workspace=FakeWorkspace())
+        hub.create_session("ma")
+        hub.send("s1", "영업시간 10:00~22:00")
+        submit = [f for f in self.ws.sent if f["method"] == "prompt.submit"][0]
+        self.assertEqual(submit["params"]["text"], "영업시간 10:00 ~22:00")
+        user = [e["payload"] for e in hub.events_after("s1", 0, wait=1) if e["type"] == "aas.user"][0]
+        self.assertEqual(user["text"], "영업시간 10:00~22:00")
 
     def test_send_with_files_appends_notice_and_reports_files_to_the_screen(self):
         hub = self.make(workspace=FakeWorkspace())
